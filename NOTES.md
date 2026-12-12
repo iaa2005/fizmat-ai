@@ -59,6 +59,9 @@
   Команда разрешена только страницам fizmat.ai (`capabilities/remote.json` + `allow-guard`).
 - Папку `guard/` ищет в `FIZMAT_GUARD_DIR`, над `.exe` или в исходниках.
 - Лог сервиса — `%APPDATA%/FizmatGuard/guard.log`.
+- Fizmat работает в одном экземпляре. Повторный запуск показывает, разворачивает и
+  фокусирует главное окно. Крестик прячет окно в трей, а команда «Выйти» в меню трея
+  завершает программу и удаляет её значок.
 
     cd shell && npm install && npx tauri build --no-bundle
     src-tauri/target/release/fizmat-guard.exe

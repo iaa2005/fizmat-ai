@@ -199,15 +199,14 @@ fn guard(path: String, body: Option<Value>, state: tauri::State<Guard>) -> Resul
 /// рисует сама страница (fizmat.ai, partials/app-frame) — по этому флагу.
 const FRAMELESS: &str = "window.__FZ_FRAMELESS = true;";
 
-/// Окно страницы fizmat.ai — главное и те, что страница открывает в новом окне (target="_blank"):
-/// без рамки, со скриптами программы, новые окна и скачивания — через links.rs.
-pub(crate) fn site_window(app: &AppHandle, label: &str, url: tauri::Url) -> Option<tauri::WebviewWindow> {
+/// Единственное главное окно. Крестик прячет его в трей: Code ждёт вызовы модели и с закрытым окном.
+fn main_window(app: &AppHandle) {
     let script = format!("{FRAMELESS}\n{HERE}\n{THEME}");
-    let (opener, from) = (app.clone(), label.to_string());
-    let (w, h) = if label == "main" { (1280.0, 860.0) } else { (1180.0, 820.0) };
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+    let opener = app.clone();
+    let url = START_URL.parse().unwrap();
+    let Ok(window) = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Fizmat")
-        .inner_size(w, h)
+        .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 560.0)
         .decorations(false)
         .shadow(true)
@@ -215,19 +214,16 @@ pub(crate) fn site_window(app: &AppHandle, label: &str, url: tauri::Url) -> Opti
         // на Windows забирает его у WebView2, и до страницы drop не доходит.
         .disable_drag_drop_handler()
         .initialization_script(&script)
-        .on_new_window(move |url, _| links::new_window(&opener, &from, url))
+        .on_new_window(move |url, _| links::new_window(&opener, url))
         .on_navigation({
             let app = app.clone();
             move |url| links::navigation(&app, url)
         })
         .on_download(|webview, event| links::download(&webview, event))
         .build()
-        .ok()
-}
-
-/// Окно fizmat.ai. Крестик прячет его в трей: Code ждёт вызовы модели и с закрытым окном.
-fn main_window(app: &AppHandle) {
-    let Some(window) = site_window(app, "main", START_URL.parse().unwrap()) else { return };
+    else {
+        return;
+    };
     let hidden = window.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::CloseRequested { api, .. } = e {
@@ -247,14 +243,15 @@ pub(crate) fn before_update(app: &AppHandle) {
 
 fn main() {
     let app = tauri::Builder::default()
-        .manage(Guard { token: token(), child: Mutex::new(None) })
-        .manage(code::Code::load())
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![guard, code::code_status, code::code_pair, code::code_add_root, code::code_remove_root, code::code_ticket,
             tray::quick_ask, tray::quick_hide, settings::settings_get, settings::settings_set, window_theme,
             code::code_reveal, code::code_terminal])
         .setup(|app| {
+            app.manage(Guard { token: token(), child: Mutex::new(None) });
+            app.manage(code::Code::load());
             // Fizmat Code: компьютер уже привязан — сразу спрашивать вызовы модели.
             code::start(app.handle().clone());
             // «Не гасить экран» — как было до перезапуска.
@@ -275,6 +272,7 @@ fn main() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            tray::remove(handle);
             if let Some(mut child) = handle.state::<Guard>().child.lock().unwrap().take() {
                 let _ = child.kill();
             }

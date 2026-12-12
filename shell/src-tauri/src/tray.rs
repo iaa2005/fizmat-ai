@@ -14,10 +14,12 @@ use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuild
 
 use crate::{code, shell};
 
+const ID: &str = "main";
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
         let _ = w.unminimize();
+        let _ = w.show();
         let _ = w.set_focus();
     }
 }
@@ -112,7 +114,21 @@ pub fn quick_hide(app: AppHandle) {
     }
 }
 
+pub fn remove(app: &AppHandle) {
+    app.remove_tray_by_id(ID);
+}
+
+pub fn set_visible(app: &AppHandle, visible: bool) {
+    if let Some(icon) = app.tray_by_id(ID) {
+        let _ = icon.set_visible(visible);
+    }
+}
+
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
+    if app.tray_by_id(ID).is_some() {
+        return Ok(());
+    }
+
     let open = MenuItem::with_id(app, "open", "Открыть Fizmat", true, None::<&str>)?;
     let plan = MenuItem::with_id(app, "plan", "Компьютер не привязан", false, None::<&str>)?;
     let usage = MenuItem::with_id(app, "usage", "Расход: —", false, None::<&str>)?;
@@ -130,7 +146,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         &stop,
         &quit,
     ])?;
-    let mut builder = TrayIconBuilder::with_id("main")
+    let mut builder = TrayIconBuilder::with_id(ID)
         .tooltip("Fizmat")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -149,7 +165,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-    let icon = builder.build(app)?;
+    builder.build(app)?;
     // Проверка вида строки без щелчка по трею.
     if std::env::var_os("FIZMAT_QUICK").is_some() {
         let later = app.clone();
@@ -178,7 +194,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             let state = handle.state::<code::Code>();
             let _ = stop.set_enabled(n > 0);
             let _ = stop.set_text(if n > 0 { format!("Остановить команды ({n})") } else { "Остановить команды".into() });
-            let _ = icon.set_tooltip(Some(if n > 0 { format!("Fizmat — команд идёт: {n}") } else { "Fizmat".into() }));
+            // Дескриптор значка живёт только на время обновления, чтобы значок удалялся при выходе.
+            let app = handle.clone();
+            if handle
+                .run_on_main_thread(move || {
+                    if let Some(icon) = app.tray_by_id(ID) {
+                        let tip = if n > 0 { format!("Fizmat — команд идёт: {n}") } else { "Fizmat".into() };
+                        let _ = icon.set_tooltip(Some(tip));
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
             if tick % 20 == 0 {
                 match code::me(&state) {
                     Some(me) => {

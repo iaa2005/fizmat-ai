@@ -31,6 +31,13 @@ async fn find(app: &AppHandle, wait: Duration) -> Option<tauri_plugin_updater::U
         return None;
     }
     let mut builder = app.updater_builder().timeout(wait);
+    // В Windows updater завершает процесс напрямую. Скрываем значок перед запуском
+    // установщика, сохраняя блокировку экземпляра на случай ошибки запуска.
+    #[cfg(windows)]
+    {
+        let app = app.clone();
+        builder = builder.on_before_exit(move || crate::tray::set_visible(&app, false));
+    }
     if let Some(url) = url {
         builder = builder.endpoints(vec![url]).ok()?;
     }
@@ -67,6 +74,8 @@ async fn install(app: &AppHandle, update: tauri_plugin_updater::Update) -> bool 
             app.restart();
         }
         Err(e) => {
+            #[cfg(windows)]
+            crate::tray::set_visible(app, true);
             crate::code::note("update", &format!("not installed: {e}"));
             false
         }

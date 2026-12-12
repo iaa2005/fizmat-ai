@@ -63,15 +63,15 @@ pub fn view(app: &AppHandle, url: Url) {
     });
 }
 
-/// `from` — окно, где нажали ссылку: страница сайта открывается в нём же, файл — окном просмотра.
-pub fn new_window(app: &AppHandle, from: &str, url: Url) -> NewWindowResponse<Wry> {
+/// Страница сайта открывается в главном окне, файл — в окне просмотра.
+pub fn new_window(app: &AppHandle, url: Url) -> NewWindowResponse<Wry> {
     if is_file(&url) {
         view(app, url);
     } else if is_site(&url) {
         // Переход — не из обработчика события WebView2, а отдельным потоком.
-        let (app, from) = (app.clone(), from.to_string());
+        let app = app.clone();
         std::thread::spawn(move || {
-            if let Some(w) = app.get_webview_window(&from) {
+            if let Some(w) = app.get_webview_window("main") {
                 let _ = w.navigate(url);
             }
         });
